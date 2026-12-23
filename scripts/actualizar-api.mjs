@@ -87,6 +87,23 @@ await Promise.all(
 // El sector 0 es "Todos los sectores": se separa para no duplicar importes y sirve de control.
 const neto = (nodos) => nodos.reduce((t, n) => t + (n.monto || 0) + neto(n.hijos ?? []), 0);
 const descuadres = [];
+// Copia sin modificar del sector 0, para el diagnóstico.
+const crudoTotal = respuestas.map((resp) =>
+  structuredClone([resp].flat().flatMap((r) => r?.Sectores ?? []).filter((n) => Number(n.sector) === 0))
+);
+// Si un nodo trae el subtotal de sus hijos (en vez del monto directo), se anula para no contarlo dos veces.
+let subtotales = 0;
+const depurar = (n) => {
+  const hijos = n.hijos ?? [];
+  const suma = hijos.reduce((t, h) => t + (h.monto || 0), 0);
+  hijos.forEach(depurar);
+  if (n.monto && suma && Math.abs(n.monto - suma) <= Math.max(1000, Math.abs(suma) * 1e-6)) {
+    n.monto = 0;
+    subtotales++;
+  }
+};
+respuestas.forEach((resp) => [resp].flat().flatMap((r) => r?.Sectores ?? []).forEach(depurar));
+console.log(`Nodos con subtotal anulados: ${subtotales}`);
 respuestas.forEach((resp, i) => {
   const partes = [resp].flat().filter((r) => r?.Sectores);
   const nodos = partes.flatMap((r) => r.Sectores);
@@ -154,9 +171,29 @@ function deducirSectores() {
     usados.add(nombre);
     res.set(codigo, nombre);
   }
+  if (pendientes.length) diagnosticar(meses.at(-1));
   if (pendientes.length) throw new Error(`Sectores sin identificar: ${pendientes.join("; ")}`);
   console.log("Sectores identificados:", Object.fromEntries(res));
   return res;
+}
+
+function diagnosticar(mes) {
+  const m = (v) => (v / 1e6).toFixed(2);
+  console.log(`\n===== DIAGNÓSTICO ${mes}: árbol del sector 0 según la API (nivel | código | descripción | M USD) =====`);
+  const ver = (n, nivel) => {
+    console.log(`${nivel} | ${n.codigo} | ${n["descripción"] ?? n.descripcion} | ${m(n.monto || 0)}`);
+    (n.hijos ?? []).forEach((h) => ver(h, nivel + 1));
+  };
+  crudoTotal[periodos.indexOf(mes)].forEach((n) => ver(n, 0));
+  console.log(`===== DIAGNÓSTICO ${mes}: total según el Excel (Cuenta > Subcuenta > Grupo > Concepto | M USD) =====`);
+  const tot = new Map();
+  for (const [, mm, , monto, ...efgh] of JSON.parse(fs.readFileSync(filasExcel, "utf-8")).slice(1)) {
+    if (mm !== mes) continue;
+    const k = efgh.join(" > ");
+    tot.set(k, (tot.get(k) ?? 0) + Number(monto || 0));
+  }
+  for (const [k, v] of [...tot].sort()) console.log(`${k} | ${m(v)}`);
+  console.log("===== FIN DIAGNÓSTICO =====\n");
 }
 
 const filas = [["anexo", "mes", "sector", "monto"]];
