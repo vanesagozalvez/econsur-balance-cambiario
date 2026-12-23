@@ -21,6 +21,13 @@ const norm = (t) =>
   String(t ?? "").replace(/^\s*\d+\s*-\s*/, "").normalize("NFD").replace(/\p{M}/gu, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
+// Muestra el motivo de la falla en el resumen de GitHub Actions.
+process.on("uncaughtException", (e) => {
+  console.log(`::error::${e.message}`);
+  console.error(e);
+  process.exit(1);
+});
+
 async function get(ruta, intento = 1) {
   let res;
   try {
@@ -60,9 +67,6 @@ for (const [, , sector, , ...efgh] of JSON.parse(fs.readFileSync(filasExcel, "ut
 }
 
 // 2. API: maestro de sectores y un árbol por mes desde 2003.
-const maestro = new Map(
-  (await get("/sectores/maestro")).map((s) => [s.codigo, sectoresRef.get(norm(s.descripcion)) ?? s.descripcion])
-);
 const periodos = [];
 const hoy = new Date();
 for (let d = new Date(Date.UTC(2003, 0, 1)); d < Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), 1); d.setUTCMonth(d.getUTCMonth() + 1))
@@ -79,6 +83,62 @@ await Promise.all(
     }
   })
 );
+
+// Nombres de sector: maestro de la API; si falla, se deducen comparando montos con el Excel.
+let maestro;
+try {
+  maestro = new Map(
+    (await get("/sectores/maestro")).map((s) => [s.codigo, sectoresRef.get(norm(s.descripcion)) ?? s.descripcion])
+  );
+  if (!maestro.size) throw new Error("respuesta vacía");
+} catch (e) {
+  console.warn(`⚠️ Maestro de sectores no disponible (${e.message}). Se identifican por montos.`);
+  maestro = deducirSectores();
+}
+
+function deducirSectores() {
+  const meses = periodos.filter((p, i) => ref.meses.includes(p) && [respuestas[i]].flat()[0]?.Sectores?.length).slice(-12);
+  if (!meses.length) throw new Error("No hay meses comunes para identificar los sectores");
+  // firma de cada sector: neto y bruto de cada mes
+  const firma = (mapa, clave, mes, monto) => {
+    const v = mapa.get(clave) ?? mapa.set(clave, new Array(meses.length * 2).fill(0)).get(clave);
+    v[2 * meses.indexOf(mes)] += monto;
+    v[2 * meses.indexOf(mes) + 1] += Math.abs(monto);
+  };
+  const hojas = new Map();
+  for (const [, mes, sector, monto, ...efgh] of JSON.parse(fs.readFileSync(filasExcel, "utf-8")).slice(1)) {
+    if (!meses.includes(mes)) continue;
+    const k = JSON.stringify([sector, mes, efgh]);
+    hojas.set(k, (hojas.get(k) ?? 0) + Number(monto || 0));
+  }
+  const excel = new Map();
+  for (const [k, monto] of hojas) {
+    const [sector, mes] = JSON.parse(k);
+    firma(excel, sector, mes, monto);
+  }
+  const api = new Map();
+  for (const mes of meses) {
+    const recorrer = (n) => {
+      firma(api, n.sector, mes, n.monto || 0);
+      (n.hijos ?? []).forEach(recorrer);
+    };
+    [respuestas[periodos.indexOf(mes)]].flat().flatMap((r) => r.Sectores).forEach(recorrer);
+  }
+  const res = new Map();
+  const usados = new Set();
+  for (const [codigo, a] of api) {
+    const escala = a.reduce((t, x) => t + Math.abs(x), 0);
+    if (!escala) continue;
+    const [nombre, error] = [...excel]
+      .map(([s, b]) => [s, a.reduce((t, x, i) => t + Math.abs(x - b[i]), 0) / escala])
+      .sort((x, y) => x[1] - y[1])[0];
+    if (error > 0.05 || usados.has(nombre)) throw new Error(`No se pudo identificar el sector ${codigo} (diferencia ${(100 * error).toFixed(1)}%)`);
+    usados.add(nombre);
+    res.set(codigo, nombre);
+  }
+  console.log("Sectores identificados:", Object.fromEntries(res));
+  return res;
+}
 
 const filas = [["anexo", "mes", "sector", "monto"]];
 const sinMapear = new Map();
@@ -100,7 +160,7 @@ respuestas.forEach((resp, i) => {
         efgh = [0, 1, 2, 3].map((j) => camino[Math.min(j, camino.length - 1)]);
       }
       const sector = maestro.get(n.sector);
-      if (!sector) throw new Error(`Sector ${n.sector} ausente en el maestro`);
+      if (!sector) throw new Error(`Sector ${n.sector} sin nombre identificado`);
       filas.push(["API", periodos[i], sector, n.monto, ...efgh]);
     }
     (n.hijos ?? []).forEach((h) => recorrer(h, camino));
@@ -129,6 +189,7 @@ for (const [id, valores] of Object.entries(ref.series)) {
   }
 }
 if (errores.length) {
+  console.log(`::error::Verificación: ${errores.slice(0, 5).join(" | ")}`);
   console.error("❌ Verificación:\n  " + errores.slice(0, 30).join("\n  "));
   if (!FORZAR) process.exit(1);
 }
