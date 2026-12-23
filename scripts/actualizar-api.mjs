@@ -28,6 +28,14 @@ process.on("uncaughtException", (e) => {
   process.exit(1);
 });
 
+// Conceptos que la API nombra distinto que el Excel: nombre en la API -> nombre en el Excel.
+const ALIAS = new Map(
+  ["Ingresos", "Egresos"].map((t) => [
+    norm(`Viajes y otros pagos con tarjeta - ${t}`),
+    norm(`Consumos de bienes y servicios pagados con tarjetas y viajes - ${t}`),
+  ])
+);
+
 async function get(ruta, intento = 1) {
   let res;
   try {
@@ -209,7 +217,7 @@ respuestas.forEach((resp, i) => {
       total += Math.abs(n.monto);
       const previos = new Set(camino.map(norm));
       const puntaje = (c) => c.filter((x) => previos.has(norm(x))).length;
-      let efgh = [...(canon.get(norm(camino.at(-1))) ?? [])].sort((a, b) => puntaje(b) - puntaje(a))[0];
+      let efgh = [...(canon.get(ALIAS.get(norm(camino.at(-1))) ?? norm(camino.at(-1))) ?? [])].sort((a, b) => puntaje(b) - puntaje(a))[0];
       if (!efgh) {
         fuera += Math.abs(n.monto);
         sinMapear.set(camino.join(" > "), (sinMapear.get(camino.join(" > ")) ?? 0) + n.monto);
