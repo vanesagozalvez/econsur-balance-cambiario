@@ -25,8 +25,9 @@ const REPO_ROOT = path.dirname(__dirname);
 const SRC =
   process.argv[2] ||
   path.join(REPO_ROOT, "data", "mercado-cambios-balance-cambiario.xlsx");
-const OUT = path.join(REPO_ROOT, "src", "data", "balance_cambiario.json");
-const OUT_SECTORES = path.join(REPO_ROOT, "src", "data", "balance_cambiario_sectores.json");
+const OUT_DIR = process.env.OUT_DIR || path.join(REPO_ROOT, "src", "data");
+const OUT = path.join(OUT_DIR, "balance_cambiario.json");
+const OUT_SECTORES = path.join(OUT_DIR, "balance_cambiario_sectores.json");
 const HOJA = "Datos Mercado de Cambios";
 const PUBLICO = "Sector Público";
 
@@ -72,6 +73,7 @@ function idGrupo(cuenta, subcuenta, grupo) {
 }
 
 function excelSerialAMes(valor) {
+  if (typeof valor === "string") return valor; // filas provenientes de la API: ya son "YYYY-MM"
   // XLSX con cellDates:true ya entrega objetos Date; este helper cubre el caso
   // en que, por algún motivo, llegue como número de serie de Excel.
   let fecha = valor;
@@ -84,16 +86,22 @@ function excelSerialAMes(valor) {
 }
 
 console.log(`📖 Leyendo ${SRC} …`);
-const wb = XLSX.readFile(SRC, { cellDates: true, dense: true });
-const ws = wb.Sheets[HOJA];
-if (!ws) {
-  console.error(`❌ No se encontró la hoja "${HOJA}" en el Excel.`);
-  console.error(`   Hojas disponibles: ${wb.SheetNames.join(", ")}`);
-  process.exit(1);
+// Dos orígenes con la misma forma de fila: la API (.json) o el Excel de respaldo.
+let filas;
+if (SRC.endsWith(".json")) {
+  filas = JSON.parse(fs.readFileSync(SRC, "utf-8"));
+} else {
+  const ws = XLSX.readFile(SRC, { cellDates: true, dense: true }).Sheets[HOJA];
+  if (!ws) {
+    console.error(`❌ No se encontró la hoja "${HOJA}" en el Excel.`);
+    process.exit(1);
+  }
+  filas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: false });
 }
-
-// header:1 -> filas como arrays (más rápido que objetos para ~270k filas)
-const filas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: false });
+if (process.env.FILAS_OUT) {
+  const planas = filas.map((r, i) => (i && r?.[1] != null ? [r[0], excelSerialAMes(r[1]), ...r.slice(2)] : r));
+  fs.writeFileSync(process.env.FILAS_OUT, JSON.stringify(planas));
+}
 
 const bucketSums = new Map(); // id_curado -> Map(mes -> suma)
 const detalleSums = new Map(); // clave "E|F|G|H" -> { E,F,G,H, meses: Map(mes->suma) }
@@ -211,7 +219,7 @@ for (let i = 1; i < filas.length; i++) {
   }
 
   // --- Compra-venta de billetes y divisas sin fines específicos (FAE) ---
-  if (F === "03- Compra-venta de billetes y divisas sin fines específicos") {
+  if (/^03- Compra-venta de billetes y .*divisas sin fines específicos$/.test(F ?? "")) {
     if (H === "Inversiones directas de residentes en el exterior") {
       add("ide_residentes_exterior", mesKey, monto);
     } else {
@@ -267,6 +275,7 @@ for (const { E, F, G, H, meses } of detalleSums.values()) {
 
 const salida = {
   generadoEl: new Date().toISOString(),
+  fuente: process.env.FUENTE || "Excel BCRA (respaldo)",
   meses: mesesOrdenados,
   series: seriesOut,
   detalle: detalleOut,

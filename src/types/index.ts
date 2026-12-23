@@ -30,6 +30,7 @@ export interface DetalleSerieRaw {
 
 export interface DatasetBalanceCambiario {
   generadoEl?: string;
+  fuente?: string;
   meses: string[]; // "YYYY-MM"
   series: Record<string, number[]>;
   detalle: Record<string, DetalleSerieRaw>;

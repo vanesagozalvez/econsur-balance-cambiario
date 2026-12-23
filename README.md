@@ -52,31 +52,19 @@ evolución del **Balance Cambiario de Argentina** (Mercado Único y Libre de Cam
 - Estilo visual **institucional** (estilo FMI / Banco Mundial / BID / Fed), portado 1:1
   desde `chart_style.py`.
 
-## 🔄 Cómo actualizar los datos (sin programar, sin terminal)
+## 🔄 Actualización de datos (API del BCRA)
 
-Cuando el BCRA publique una planilla nueva, **no hace falta correr nada en tu computadora**.
-Todo el procesamiento corre solo, dentro del build de Vercel:
+El workflow `.github/workflows/actualizar-datos.yml` corre todos los días: descarga la
+[API de Estadísticas Cambiarias](https://www.bcra.gob.ar/documentacion-apis/?fileName=indicadorescambiarios-v1),
+verifica los datos y, si hay novedades, hace commit en `src/data/` (Vercel redespliega solo).
+También se puede correr a mano desde **Actions → Actualizar datos BCRA → Run workflow**.
 
-1. Andá a tu repositorio en **github.com** (en el navegador).
-2. Entrá a la carpeta `data/`.
-3. Hacé click en el archivo `mercado-cambios-balance-cambiario.xlsx` → botón **"..."** (o el
-   ícono de lápiz) → **"Upload files"** / **"Replace this file"**.
-4. Arrastrá el Excel nuevo (tiene que llamarse **exactamente igual**:
-   `mercado-cambios-balance-cambiario.xlsx`) y confirmá el commit directo a `main`
-   ("Commit directly to the main branch").
-5. Listo. Si el repo ya está conectado a Vercel, eso dispara un deploy automático: Vercel
-   instala las dependencias, corre el script que reprocesa el Excel
-   (`scripts/aggregate.mjs`, como paso `prebuild`) y publica el sitio con los datos nuevos
-   en unos minutos. No necesitás instalar Python, ni Node, ni abrir una terminal.
-
-> Podés seguir el progreso del deploy en la pestaña **"Deployments"** de tu proyecto en
-> Vercel.
-
-### ¿Y si quiero probarlo en mi computadora antes de subirlo?
-
-Si en algún momento un desarrollador quiere correrlo local: reemplazá el Excel en `data/`,
-corré `npm install` y `npm run dev` (o `npm run build`) — el script de agregación se
-ejecuta solo, como parte de esos comandos (`predev` / `prebuild` en `package.json`).
+- Local: `npm run actualizar-datos` (API) o `npm run datos-excel` (respaldo).
+- El Excel de `data/` es el **respaldo y control**: fija los nombres de las series y se comparan
+  contra él los últimos 6 meses en común (tolerancia: 2% o USD 25 millones por serie).
+- Si la verificación falla, el workflow queda en rojo y el sitio conserva los datos anteriores.
+  Ante una revisión legítima del BCRA, correr con la opción **forzar**.
+- Para volver al Excel: `npm run datos-excel`, commit de `src/data/`, y desactivar el workflow.
 
 ## 📁 Estructura del proyecto
 

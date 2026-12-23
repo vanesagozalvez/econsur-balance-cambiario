@@ -3,6 +3,11 @@ import { DatasetBalanceCambiario, SerieId } from "@/types";
 
 const dataset = raw as DatasetBalanceCambiario;
 
+export function origenDatos(): string {
+  const fecha = dataset.generadoEl?.slice(0, 10).split("-").reverse().join("/");
+  return `${dataset.fuente ?? "Excel BCRA (respaldo)"}${fecha ? `, actualizado el ${fecha}` : ""}`;
+}
+
 export function getMeses(): string[] {
   return dataset.meses;
 }

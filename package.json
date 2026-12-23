@@ -4,13 +4,12 @@
   "private": true,
   "description": "Dashboard institucional del Balance Cambiario de Argentina (BCRA) — dashboard + comparador multivariable de series.",
   "scripts": {
-    "predev": "npm run actualizar-datos",
     "dev": "next dev",
-    "prebuild": "npm run actualizar-datos",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "actualizar-datos": "node scripts/aggregate.mjs"
+    "actualizar-datos": "node scripts/actualizar-api.mjs",
+    "datos-excel": "node scripts/aggregate.mjs"
   },
   "dependencies": {
     "next": "14.2.35",
