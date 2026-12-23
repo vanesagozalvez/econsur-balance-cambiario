@@ -1,0 +1,30 @@
+name: Actualizar datos BCRA
+on:
+  schedule:
+    - cron: "17 14 * * *" # 11:17 de Argentina, todos los días
+  workflow_dispatch:
+    inputs:
+      forzar:
+        description: "Publicar aunque la verificación contra el Excel difiera"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - run: npm run actualizar-datos
+        env:
+          FORZAR: ${{ inputs.forzar && '1' || '0' }}
+      - name: Guardar cambios
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/data
+          git diff --cached --quiet || (git commit -m "Datos BCRA actualizados desde la API" && git push)
