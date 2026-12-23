@@ -84,6 +84,20 @@ await Promise.all(
   })
 );
 
+// El sector 0 es "Todos los sectores": se separa para no duplicar importes y sirve de control.
+const neto = (nodos) => nodos.reduce((t, n) => t + (n.monto || 0) + neto(n.hijos ?? []), 0);
+const descuadres = [];
+respuestas.forEach((resp, i) => {
+  const partes = [resp].flat().filter((r) => r?.Sectores);
+  const nodos = partes.flatMap((r) => r.Sectores);
+  const total = nodos.filter((n) => Number(n.sector) === 0);
+  partes.forEach((r) => (r.Sectores = r.Sectores.filter((n) => Number(n.sector) !== 0)));
+  const dif = neto(total) - neto(nodos.filter((n) => Number(n.sector) !== 0));
+  if (total.length && Math.abs(dif) > 25e6) descuadres.push(`${periodos[i]}: ${(dif / 1e6).toFixed(0)} M USD`);
+});
+if (descuadres.length)
+  console.warn(`⚠️ El total (sector 0) difiere de la suma de sectores en ${descuadres.length} meses:`, descuadres.slice(-12));
+
 // Nombres de sector: maestro de la API; si falla, se deducen comparando montos con el Excel.
 let maestro;
 try {
@@ -126,16 +140,21 @@ function deducirSectores() {
   }
   const res = new Map();
   const usados = new Set();
+  const pendientes = [];
   for (const [codigo, a] of api) {
     const escala = a.reduce((t, x) => t + Math.abs(x), 0);
     if (!escala) continue;
     const [nombre, error] = [...excel]
       .map(([s, b]) => [s, a.reduce((t, x, i) => t + Math.abs(x - b[i]), 0) / escala])
       .sort((x, y) => x[1] - y[1])[0];
-    if (error > 0.05 || usados.has(nombre)) throw new Error(`No se pudo identificar el sector ${codigo} (diferencia ${(100 * error).toFixed(1)}%)`);
+    if (error > 0.05 || usados.has(nombre)) {
+      pendientes.push(`${codigo} (más parecido: ${nombre}, diferencia ${(100 * error).toFixed(1)}%)`);
+      continue;
+    }
     usados.add(nombre);
     res.set(codigo, nombre);
   }
+  if (pendientes.length) throw new Error(`Sectores sin identificar: ${pendientes.join("; ")}`);
   console.log("Sectores identificados:", Object.fromEntries(res));
   return res;
 }
