@@ -1,10 +1,16 @@
 "use client";
 
+import { usePathname } from "next/navigation";
+
 import { useRangoFechas } from "@/lib/rangoFechasContext";
 import { formatMes } from "@/lib/data";
 
 export default function RangoFechasBar() {
+  // La cascada tiene su propio selector de período.
+  const pathname = usePathname();
   const { rango, limites, setDesde, setHasta, restablecer } = useRangoFechas();
+
+  if (pathname === "/cascada") return null;
 
   return (
     <div className="border-b border-institucional-border bg-institucional-bg">

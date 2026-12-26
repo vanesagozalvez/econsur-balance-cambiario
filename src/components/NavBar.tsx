@@ -8,6 +8,7 @@ const LINKS = [
   { href: "/comparador", label: "Comparador de Series" },
   { href: "/sectores", label: "Comparar por Sector" },
   { href: "/tabla-sectores", label: "Tabla por Sector" },
+  { href: "/cascada", label: "Cascada por Sector" },
 ];
 
 export default function NavBar() {
