@@ -14,13 +14,21 @@ interface MiniChartCardProps {
   colorIndex: number;
 }
 
-function variacionInteranual(valores: number[]): number | null {
-  const n = valores.length;
-  if (n < 13) return null;
-  const actual12m = valores.slice(-12).reduce((a, b) => a + b, 0);
-  const previo12m = valores.slice(-24, -12).reduce((a, b) => a + b, 0);
-  if (previo12m === 0) return null;
-  return (actual12m - previo12m) / Math.abs(previo12m);
+// Por encima de este porcentaje (±500%) la base es tan chica que la variación no informa.
+const MAX_VARIACION = 5;
+
+/** Acumulado 12 meses contra los 12 previos: en %, o en millones de USD si el % no es representativo. */
+function variacionInteranual(valores: number[]): { sube: boolean; texto: string } | null {
+  if (valores.length < 24) return null;
+  const actual = valores.slice(-12).reduce((a, b) => a + b, 0);
+  const previo = valores.slice(-24, -12).reduce((a, b) => a + b, 0);
+  const dif = actual - previo;
+  const pct = previo === 0 ? Infinity : dif / Math.abs(previo);
+  const texto =
+    Math.abs(pct) <= MAX_VARIACION
+      ? `${Math.abs(pct * 100).toFixed(1)}%`
+      : `USD ${Math.abs(dif).toLocaleString("es-AR", { maximumFractionDigits: 0 })} MM`;
+  return { sube: dif >= 0, texto };
 }
 
 export default function MiniChartCard({ meta, colorIndex }: MiniChartCardProps) {
@@ -54,6 +62,10 @@ export default function MiniChartCard({ meta, colorIndex }: MiniChartCardProps) 
     const ticks = ticksEjeX(mesesFiltrados, ejeX, 5);
     const conTicks: Partial<Layout> = {
       ...base,
+      // La tarjeta ya muestra el nombre: el gráfico va sin título propio.
+      title: { text: "" },
+      annotations: [],
+      margin: { ...base.margin, t: 8 },
       xaxis: { ...base.xaxis, tickmode: "array", tickvals: ticks.tickvals, ticktext: ticks.ticktext },
     };
     return conTicks;
@@ -76,13 +88,13 @@ export default function MiniChartCard({ meta, colorIndex }: MiniChartCardProps) 
         {variacion !== null && (
           <span
             className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
-              variacion >= 0
+              variacion.sube
                 ? "bg-emerald-50 text-emerald-700"
                 : "bg-red-50 text-red-700"
             }`}
-            title="Variación interanual del acumulado de 12 meses"
+            title="Acumulado de 12 meses contra los 12 meses previos"
           >
-            {variacion >= 0 ? "▲" : "▼"} {Math.abs(variacion * 100).toFixed(1)}%
+            {variacion.sube ? "▲" : "▼"} {variacion.texto}
           </span>
         )}
       </div>
